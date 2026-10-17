@@ -12,7 +12,7 @@ The controller authenticates against the netcup Server Control Panel using the O
 - A netcup SCP account with access to the failover IPs
 - A container runtime or Go 1.27 toolchain when building the image locally
 
-The controller must run with permissions to read and update its ConfigMap and Secret, in addition to the permissions required by the Kubernetes cloud-controller-manager controllers. The included Helm chart creates the required service account and RBAC resources.
+The controller must run with permissions to read its ConfigMap and to read and update its Secret, in addition to the permissions required by the Kubernetes cloud-controller-manager controllers. The included Helm chart creates the required service account and RBAC bindings, using only standard Kubernetes roles that exist in a default cluster, plus two small namespaced roles for the provider's ConfigMap and Secret.
 
 ## Configuration
 
@@ -72,7 +72,7 @@ Useful chart overrides include:
 | `ccm.failoverIPs` | `[]` | Failover IPs managed as load balancers |
 | `image.repository` | `ghcr.io/mback2k/nc-failover-ccm` | Container image repository |
 | `image.tag` | chart `appVersion` | Container image tag |
-| `serviceAccount.create` | `true` | Create the service account, standard CCM and service-controller bindings, and supplemental Service-patcher role and binding |
+| `serviceAccount.create` | `true` | Create the service account and all RBAC bindings and roles described under [Manual deployment](#2-apply-provider-configuration-and-rbac) |
 | `serviceAccount.name` | generated, or `default` when `create=false` | Name of the service account to create or use |
 
 Render and inspect the manifests before applying them:
@@ -139,7 +139,7 @@ Save the manifest as `provider-config.yaml` and apply it:
 kubectl apply -f provider-config.yaml
 ```
 
-Create the service account and required RBAC bindings and role:
+Create the service account and the RBAC objects it needs:
 
 ```yaml
 apiVersion: v1
@@ -151,11 +151,11 @@ metadata:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: nc-failover-ccm
+  name: nc-failover-ccm-node-controller
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: system:cloud-controller-manager
+  name: system:controller:node-controller
 subjects:
   - kind: ServiceAccount
     name: nc-failover-ccm
@@ -175,22 +175,91 @@ subjects:
     namespace: kube-system
 ---
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: nc-failover-ccm-service-patcher
-rules:
-  - apiGroups: [""]
-    resources: ["services"]
-    verbs: ["patch"]
----
-apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: nc-failover-ccm-service-patcher
+  name: nc-failover-ccm-auth-delegator
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: nc-failover-ccm-service-patcher
+  name: system:auth-delegator
+subjects:
+  - kind: ServiceAccount
+    name: nc-failover-ccm
+    namespace: kube-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nc-failover-ccm-auth-reader
+  namespace: kube-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: extension-apiserver-authentication-reader
+subjects:
+  - kind: ServiceAccount
+    name: nc-failover-ccm
+    namespace: kube-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nc-failover-ccm-leader-election
+  namespace: kube-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: system::leader-locking-kube-controller-manager
+subjects:
+  - kind: ServiceAccount
+    name: nc-failover-ccm
+    namespace: kube-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nc-failover-ccm-provider-config
+  namespace: kube-system
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["nc-failover-ccm-config"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nc-failover-ccm-provider-config
+  namespace: kube-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: nc-failover-ccm-provider-config
+subjects:
+  - kind: ServiceAccount
+    name: nc-failover-ccm
+    namespace: kube-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nc-failover-ccm-provider-token
+  namespace: kube-system
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["nc-failover-ccm-secret"]
+    verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nc-failover-ccm-provider-token
+  namespace: kube-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: nc-failover-ccm-provider-token
 subjects:
   - kind: ServiceAccount
     name: nc-failover-ccm
@@ -199,7 +268,19 @@ subjects:
 
 Save these RBAC objects as `rbac.yaml` and apply them with `kubectl apply -f rbac.yaml`.
 
-The Helm chart binds its service account to Kubernetes' standard `system:cloud-controller-manager` ClusterRole by default instead of `cluster-admin`. The CCM service controller also needs `system:controller:service-controller`, which grants Service reads and writes to `services/status`; the chart binds this standard role as well. Neither role grants `patch` on Services themselves, which the provider needs to maintain Service labels and annotations. The chart therefore adds a supplemental ClusterRole with only `patch` on Services and binds it to the chart service account. That permission is cluster-wide because the provider reconciles Services in any namespace. The standard CCM role also grants broad cluster-level access, including Secret access; review the role rules on your Kubernetes version and use a reviewed custom role where least privilege is required. To manage a more restrictive RBAC setup yourself, set `serviceAccount.create=false` and provide the name of an existing account with `serviceAccount.name`; otherwise Helm uses the `default` account. Create all required bindings and permissions manually. Verify that the target cluster provides both standard roles and that the combined permissions cover the provider's node, Service, ConfigMap, Secret, event, and leader-election operations.
+The Helm chart creates the same objects. It does not rely on `system:cloud-controller-manager`, which is only part of an optional Kubernetes addon manifest and is missing on many clusters. Instead it binds roles that kube-apiserver bootstraps:
+
+| Binding | Purpose |
+| --- | --- |
+| ClusterRole `system:controller:node-controller` | Read, update, patch, and delete Nodes, patch `nodes/status`, and create events |
+| ClusterRole `system:controller:service-controller` | Read Services and patch `services/status`; the provider's Service labels and annotations are written through that subresource |
+| ClusterRole `system:auth-delegator` | Token and access reviews for the secure serving endpoint |
+| Role `extension-apiserver-authentication-reader` in `kube-system` | Read the request-header client CA ConfigMap |
+| Role `system::leader-locking-kube-controller-manager` in `kube-system` | Create, get, and update the leader-election Lease `cloud-controller-manager` |
+
+The chart-owned Roles `provider-config` and `provider-token` are limited by `resourceNames` to the configured ConfigMap (`get`) and Secret (`get`, `update`) in their respective namespaces. The Node controller role is broader than necessary, for example it also covers Pods; this is the cost of not defining a custom ClusterRole. Verify with `kubectl get clusterrole system:controller:node-controller system:controller:service-controller system:auth-delegator` that your cluster provides these roles.
+
+To manage RBAC yourself, set `serviceAccount.create=false` and provide the name of an existing account with `serviceAccount.name`; otherwise Helm uses the `default` account. In that case no RBAC objects are created, and all of the above must be provided manually.
 
 ### 3. Deploy the controller
 
