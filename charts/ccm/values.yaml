@@ -111,5 +111,8 @@ tolerations:
   - key: "node-role.kubernetes.io/control-plane"
     effect: NoSchedule
     operator: Exists
+  - key: "node.cloudprovider.kubernetes.io/uninitialized"
+    effect: NoSchedule
+    operator: Exists
 
 affinity: {}
