@@ -65,7 +65,7 @@ func (i *instancesV2) InstanceShutdown(ctx context.Context, node *v1.Node) (bool
 		return false, errors.New("server live info not found")
 	}
 	klog.Infof("Server '%s' is '%s'", node.Name, *resp.JSON200.ServerLiveInfo.State)
-	if *resp.JSON200.ServerLiveInfo.State != scpcore.RUNNING {
+	if *resp.JSON200.ServerLiveInfo.State != scpcore.ServerStateRUNNING {
 		return true, i.handleShutdown(ctx, node)
 	}
 	return false, nil

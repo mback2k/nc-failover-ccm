@@ -220,7 +220,7 @@ func (l *loadBalancers) EnsureLoadBalancer(ctx context.Context, clusterName stri
 			klog.Warningf("Incomplete server information for node '%s', skipping loadbalancer creation on this node", nodeName)
 			continue
 		}
-		if *resp.JSON200.ServerLiveInfo.State != scpcore.RUNNING {
+		if *resp.JSON200.ServerLiveInfo.State != scpcore.ServerStateRUNNING {
 			klog.Warningf("Server '%s' is not running, skipping loadbalancer creation on this node", nodeName)
 			continue
 		}
