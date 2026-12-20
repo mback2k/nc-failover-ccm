@@ -2,6 +2,16 @@ apiVersion: v1
 entries:
   nc-failover-ccm:
   - apiVersion: v2
+    appVersion: v0.4.2
+    created: "2026-12-20T21:48:27.772358979Z"
+    description: Cloud Controller Manager to treat failover IPs as loadbalancers
+    digest: 223a08b5d9258c1ab87691b6faea4bd9a41f3fde575ed44ffbfdd2da5bc6fe96
+    name: nc-failover-ccm
+    type: application
+    urls:
+    - https://github.com/mback2k/nc-failover-ccm/releases/download/nc-failover-ccm-0.4.2/nc-failover-ccm-0.4.2.tgz
+    version: 0.4.2
+  - apiVersion: v2
     appVersion: v0.4.1
     created: "2026-10-17T21:39:00.270682125Z"
     description: Cloud Controller Manager to treat failover IPs as loadbalancers
@@ -261,4 +271,4 @@ entries:
     urls:
     - https://github.com/mback2k/nc-failover-ccm/releases/download/nc-failover-ccm-0.1.2/nc-failover-ccm-0.1.2.tgz
     version: 0.1.2
-generated: "2026-10-17T21:39:00.270864156Z"
+generated: "2026-12-20T21:48:27.772533469Z"
